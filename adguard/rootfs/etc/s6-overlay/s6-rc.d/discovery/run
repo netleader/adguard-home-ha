@@ -1,0 +1,29 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Home Assistant App: AdGuard Home
+# Sends discovery information to Home Assistant.
+# ==============================================================================
+declare config
+
+# Wait for AdGuard Home to become available
+bashio::net.wait_for 45158 127.0.0.1 300
+
+# bashio::net.wait_for always exits 0 on timeout; verify reachability explicitly
+if ! curl --fail --silent --output /dev/null http://127.0.0.1:45158/; then
+    bashio::log.warning \
+        "AdGuard Home did not respond on 127.0.0.1:45158 within 300s; skipping Home Assistant discovery."
+    bashio::exit.ok
+fi
+
+config=$(
+    bashio::var.json \
+        host "127.0.0.1" \
+        port "^45158"
+)
+
+if bashio::discovery "adguard" "${config}" > /dev/null; then
+    bashio::log.info "Successfully sent discovery information to Home Assistant."
+else
+    bashio::log.warning "Discovery message to Home Assistant failed!"
+fi

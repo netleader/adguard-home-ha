@@ -1,0 +1,40 @@
+---
+configuration:
+  log_level:
+    name: Log level
+    description: >-
+      Controls the level of log output by the app. Setting this to debug also
+      enables verbose logging in AdGuard Home.
+  ssl:
+    name: SSL
+    description: >-
+      Enables/Disables encrypted SSL (HTTPS) for direct access to the app.
+      This setting has no effect on the Ingress service.
+  certfile:
+    name: Certificate file
+    description: >-
+      The certificate file to use for SSL. The file must be stored in the
+      `/ssl/` directory.
+  keyfile:
+    name: Private key file
+    description: >-
+      The private key file to use for SSL. The file must be stored in the
+      `/ssl/` directory.
+  leave_front_door_open:
+    name: Leave front door open
+    description: >-
+      Disables Home Assistant authentication for direct access when enabled.
+      Not recommended, even on an internal network.
+  safebrowsing_block_host:
+    name: Safe browsing block host
+    description: >-
+      Host name that replaces the answer for requests blocked by safe
+      browsing.
+  parental_block_host:
+    name: Parental control block host
+    description: >-
+      Host name that replaces the answer for requests blocked by parental
+      control.
+network:
+  53/udp: DNS server port
+  80/tcp: Web interface (not required for Ingress)

@@ -1,0 +1,38 @@
+---
+configuration:
+  log_level:
+    name: Log-Level
+    description: >-
+      Steuert die Ausführlichkeit der App-Logs. Bei „debug“ wird zusätzlich das
+      Verbose-Logging von AdGuard Home aktiviert.
+  ssl:
+    name: SSL
+    description: >-
+      Aktiviert oder deaktiviert SSL (HTTPS) für den direkten Port-Zugriff.
+      Hat keinen Einfluss auf Home Assistant Ingress.
+  certfile:
+    name: Zertifikatsdatei
+    description: >-
+      Dateiname des SSL-Zertifikats im `/ssl/`-Verzeichnis.
+  keyfile:
+    name: Privater Schlüssel
+    description: >-
+      Dateiname des privaten SSL-Schlüssels im `/ssl/`-Verzeichnis.
+  leave_front_door_open:
+    name: Authentifizierung deaktivieren
+    description: >-
+      Deaktiviert die Home-Assistant-Authentifizierung beim direkten Zugriff.
+      Nicht empfohlen.
+  safebrowsing_block_host:
+    name: Safe-Browsing-Block-Host
+    description: >-
+      Hostname, der bei durch Safe Browsing blockierten Anfragen zurückgegeben
+      wird.
+  parental_block_host:
+    name: Jugendschutz-Block-Host
+    description: >-
+      Hostname, der bei durch den Jugendschutz blockierten Anfragen
+      zurückgegeben wird.
+network:
+  53/udp: DNS-Server-Port
+  80/tcp: Weboberfläche (für Ingress nicht erforderlich)

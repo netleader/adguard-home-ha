@@ -1,0 +1,22 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Home Assistant App: AdGuard Home
+# Runs the AdGuard Home server
+# ==============================================================================
+declare -a options
+
+bashio::log.info "Starting AdGuard Home server..."
+
+options+=(--config /config/AdGuardHome.yaml)
+options+=(--work-dir /data/adguard)
+options+=(--web-addr 127.0.0.1:45158)
+options+=(--no-check-update)
+
+if bashio::debug; then
+    options+=(--verbose)
+fi
+
+# Run AdGuard Home server
+cd /opt/AdGuardHome || bashio::exit.nok "Failed to change directory to /opt/AdGuardHome"
+exec ./AdGuardHome "${options[@]}"

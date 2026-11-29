@@ -1,0 +1,154 @@
+name: Check Upstream Release
+
+on:
+  schedule:
+    # Check for new AdGuard Home stable releases every 6 hours
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "AdGuard Home version tag (e.g. 'latest' for stable, or explicit tag like 'v1.0.0')"
+        required: false
+        default: "latest"
+        type: string
+      force:
+        description: "Force rebuild with incremented 4th version segment (e.g. 1.0.0.1) or allow explicit downgrade"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: check-upstream
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check upstream & stage update
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      updated: ${{ steps.update.outputs.updated }}
+      target_version: ${{ steps.update.outputs.target_version }}
+      app_version: ${{ steps.update.outputs.app_version }}
+      branch: ${{ steps.stage.outputs.branch }}
+      sha: ${{ steps.stage.outputs.sha }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Check for upstream AdGuard Home release
+        id: update
+        env:
+          REQUESTED_VERSION: ${{ inputs.version || 'latest' }}
+          FORCE_UPDATE: ${{ inputs.force || false }}
+        run: ./scripts/update-upstream.sh
+
+      - name: Push staging branch
+        id: stage
+        if: steps.update.outputs.updated == 'true'
+        env:
+          APP_VERSION: ${{ steps.update.outputs.app_version }}
+          TARGET_VERSION: ${{ steps.update.outputs.target_version }}
+        run: |
+          branch="auto-update/${APP_VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "${branch}"
+          git add adguard/Dockerfile adguard/config.yaml adguard/CHANGELOG.md
+          git commit -m "Update AdGuard Home to ${TARGET_VERSION} (app ${APP_VERSION})"
+          sha="$(git rev-parse HEAD)"
+          git push --force origin "HEAD:refs/heads/${branch}"
+          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
+  build-and-publish:
+    name: Smoke-test, build & publish to GHCR
+    needs: check
+    if: needs.check.outputs.updated == 'true' && needs.check.outputs.sha != ''
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    uses: ./.github/workflows/build-app.yaml
+    with:
+      app: adguard
+      publish: true
+      ref: ${{ needs.check.outputs.sha }}
+    secrets: inherit
+
+  finalize:
+    name: Promote to main & clean up staging branch
+    needs: [check, build-and-publish]
+    if: always() && needs.check.outputs.updated == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Promote staging commit to main on success
+        if: needs.build-and-publish.result == 'success'
+        env:
+          STAGING_SHA: ${{ needs.check.outputs.sha }}
+          APP_VERSION: ${{ needs.check.outputs.app_version }}
+          TARGET_VERSION: ${{ needs.check.outputs.target_version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "${STAGING_SHA}"
+          if ! git merge --ff-only "${STAGING_SHA}"; then
+            echo "main moved during build; checking if adguard/ changed on main..."
+            if git diff --quiet "${STAGING_SHA}^" origin/main -- adguard/; then
+              git cherry-pick "${STAGING_SHA}"
+            else
+              echo "::error::main modified adguard/ during build; refusing to promote stale image."
+              exit 1
+            fi
+          fi
+          git push origin main
+          echo "Promoted AdGuard Home ${TARGET_VERSION} (app ${APP_VERSION}) to main." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up staging branch
+        if: always() && needs.check.outputs.branch != ''
+        env:
+          BRANCH: ${{ needs.check.outputs.branch }}
+        run: |
+          git push origin --delete "${BRANCH}" || true
+
+      - name: Open issue on build, smoke-test, or promotion failure
+        if: failure() || needs.build-and-publish.result != 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_RESULT: ${{ needs.build-and-publish.result }}
+          TARGET_VERSION: ${{ needs.check.outputs.target_version }}
+          APP_VERSION: ${{ needs.check.outputs.app_version }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Auto-update failed for AdGuard Home ${TARGET_VERSION}"
+          existing="$(gh issue list --state open --search "\"${title}\" in:title" --json number --jq '.[0].number // empty')"
+          if [[ "${BUILD_RESULT}" != "success" ]]; then
+            reason="Automatic build or smoke test failed while staging AdGuard Home \`${TARGET_VERSION}\` (app \`${APP_VERSION}\`). \`main\` was **not** modified."
+          else
+            reason="Multi-arch images for AdGuard Home \`${TARGET_VERSION}\` (app \`${APP_VERSION}\`) were published, but promoting the staging commit to \`main\` failed. Check whether \`main\` changed concurrently."
+          fi
+          body="${reason}
+
+          Workflow run: ${RUN_URL}"
+          if [[ -n "${existing}" ]]; then
+            gh issue comment "${existing}" --body "${body}"
+          else
+            gh issue create --title "${title}" --body "${body}"
+          fi
+          echo "::error::${reason}"
+          exit 1
