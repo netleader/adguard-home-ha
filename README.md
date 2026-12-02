@@ -6,7 +6,7 @@ independent of third-party maintainers.
 ## Features
 
 - **Automatic upstream tracking:** GitHub Actions checks
-  `https://static.adtidy.org/adguardhome/release/version.json` every 6 hours
+  `https://static.adtidy.org/adguardhome/release/version.json` every 24 hours
   for new stable releases (and on demand via *Actions -> Check Upstream Release
   -> Run workflow*).
 - **Per-architecture smoke tests before publishing:** Every release is verified

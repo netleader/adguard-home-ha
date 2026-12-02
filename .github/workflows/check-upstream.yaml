@@ -2,8 +2,8 @@ name: Check Upstream Release
 
 on:
   schedule:
-    # Check for new AdGuard Home stable releases every 6 hours
-    - cron: "17 */6 * * *"
+    # Check for new AdGuard Home stable releases once every 24 hours (03:17 UTC)
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       version:
@@ -98,6 +98,7 @@ jobs:
           fetch-depth: 0
 
       - name: Promote staging commit to main on success
+        id: promote
         if: needs.build-and-publish.result == 'success'
         env:
           STAGING_SHA: ${{ needs.check.outputs.sha }}
@@ -119,6 +120,23 @@ jobs:
           git push origin main
           echo "Promoted AdGuard Home ${TARGET_VERSION} (app ${APP_VERSION}) to main." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Close open failure issue on success
+        if: needs.build-and-publish.result == 'success' && steps.promote.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_VERSION: ${{ needs.check.outputs.target_version }}
+          APP_VERSION: ${{ needs.check.outputs.app_version }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Auto-update failed for AdGuard Home ${TARGET_VERSION}"
+          existing="$(gh issue list --state open --search "\"${title}\" in:title" --json number,title | jq -r --arg title "${title}" 'first(.[] | select(.title == $title) | .number) // empty')"
+          if [[ -n "${existing}" ]]; then
+            gh issue close "${existing}" --comment "Auto-update for AdGuard Home \`${TARGET_VERSION}\` (app \`${APP_VERSION}\`) succeeded and was promoted to \`main\`.
+
+          Workflow run: ${RUN_URL}"
+          fi
+
       - name: Clean up staging branch
         if: always() && needs.check.outputs.branch != ''
         env:
@@ -126,8 +144,8 @@ jobs:
         run: |
           git push origin --delete "${BRANCH}" || true
 
-      - name: Open issue on build, smoke-test, or promotion failure
-        if: failure() || needs.build-and-publish.result != 'success'
+      - name: Open issue on build, smoke-test, publish, or promotion failure
+        if: (!cancelled()) && (needs.build-and-publish.result != 'success' || steps.promote.outcome != 'success')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUILD_RESULT: ${{ needs.build-and-publish.result }}
@@ -136,9 +154,9 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="Auto-update failed for AdGuard Home ${TARGET_VERSION}"
-          existing="$(gh issue list --state open --search "\"${title}\" in:title" --json number --jq '.[0].number // empty')"
+          existing="$(gh issue list --state open --search "\"${title}\" in:title" --json number,title | jq -r --arg title "${title}" 'first(.[] | select(.title == $title) | .number) // empty')"
           if [[ "${BUILD_RESULT}" != "success" ]]; then
-            reason="Automatic build or smoke test failed while staging AdGuard Home \`${TARGET_VERSION}\` (app \`${APP_VERSION}\`). \`main\` was **not** modified."
+            reason="Automatic build, smoke test, or GHCR publish failed while staging AdGuard Home \`${TARGET_VERSION}\` (app \`${APP_VERSION}\`). \`main\` was **not** modified."
           else
             reason="Multi-arch images for AdGuard Home \`${TARGET_VERSION}\` (app \`${APP_VERSION}\`) were published, but promoting the staging commit to \`main\` failed. Check whether \`main\` changed concurrently."
           fi

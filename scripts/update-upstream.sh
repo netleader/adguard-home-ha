@@ -20,7 +20,7 @@ write_output() {
 
 # 1. Resolve target AdGuard Home release version
 if [[ "${REQUESTED_VERSION}" == "latest" ]]; then
-    version_json="$(curl --fail --silent --show-error --location \
+    version_json="$(curl --fail --silent --show-error --location --retry 3 --retry-delay 5 \
         "https://static.adtidy.org/adguardhome/release/version.json")"
     target_version="$(jq -er '.version' <<< "${version_json}")"
     # Enforce stable-only release tags for automatic 'latest' resolution
@@ -99,7 +99,7 @@ fi
 # 3. Download and parse official checksums.txt for the target release
 checksums_url="https://github.com/AdguardTeam/AdGuardHome/releases/download/${target_version}/checksums.txt"
 echo "Fetching checksums from ${checksums_url}..."
-checksums="$(curl --fail --silent --show-error --location "${checksums_url}")"
+checksums="$(curl --fail --silent --show-error --location --retry 3 --retry-delay 5 "${checksums_url}")"
 
 sha_amd64="$(awk '$2 == "./AdGuardHome_linux_amd64.tar.gz" || $2 == "AdGuardHome_linux_amd64.tar.gz" { print $1; exit }' <<< "${checksums}")"
 sha_arm64="$(awk '$2 == "./AdGuardHome_linux_arm64.tar.gz" || $2 == "AdGuardHome_linux_arm64.tar.gz" { print $1; exit }' <<< "${checksums}")"
