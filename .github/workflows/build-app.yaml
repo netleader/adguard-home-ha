@@ -122,8 +122,50 @@ jobs:
           TEST_IMAGE: ${{ matrix.image }}:${{ needs.prepare.outputs.version }}
         run: ./scripts/smoke-test.sh --no-build "${TEST_IMAGE}"
 
-      - name: Push and sign tested image
+      - name: Check if image already exists
+        id: check_existing
         if: inputs.publish
+        env:
+          IMAGE_REF: ${{ matrix.image }}:${{ needs.prepare.outputs.version }}
+          REGISTRY: ghcr.io
+          REGISTRY_USER: ${{ github.repository_owner }}
+          REGISTRY_PASS: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if printf '%s' "${REGISTRY_PASS}" | docker login "${REGISTRY}" -u "${REGISTRY_USER}" --password-stdin; then
+              break
+            fi
+            if [[ "${attempt}" -eq 3 ]]; then
+              echo "::error::Failed to log in to ${REGISTRY} after 3 attempts"
+              exit 1
+            fi
+            echo "Login attempt ${attempt} failed, retrying in $((attempt * 10))s..." >&2
+            sleep $((attempt * 10))
+          done
+          trap 'docker logout "${REGISTRY}" >/dev/null 2>&1 || true' EXIT
+
+          for attempt in 1 2 3; do
+            if result="$(docker buildx imagetools inspect "${IMAGE_REF}" 2>&1)"; then
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              echo "::warning::Image ${IMAGE_REF} already exists; skipping push and signing."
+              exit 0
+            elif [[ "${result}" == *"${IMAGE_REF}: not found"* || "${result}" == *"manifest unknown"* || "${result}" == *"MANIFEST_UNKNOWN"* ]]; then
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Inspect attempt ${attempt} for ${IMAGE_REF} failed: ${result}" >&2
+            if [[ "${attempt}" -eq 3 ]]; then
+              echo "::error::Could not check whether ${IMAGE_REF} already exists"
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
+
+      - name: Push and sign tested image (attempt 1)
+        id: push_1
+        if: inputs.publish && steps.check_existing.outputs.exists == 'false'
+        continue-on-error: true
         uses: home-assistant/builder/actions/build-image@7412f0023ea9b6e58e8bb5059f1660f51376f49a # 2026.09.0
         with:
           arch: ${{ matrix.arch }}
@@ -139,7 +181,54 @@ jobs:
             io.hass.description=${{ needs.prepare.outputs.description }}
             ${{ needs.prepare.outputs.url && format('io.hass.url={0}', needs.prepare.outputs.url) || '' }}
           push: true
-          skip-existing: ${{ needs.prepare.outputs.version }}
+          version: ${{ needs.prepare.outputs.version }}
+
+      - name: Wait before retrying image push (attempt 2)
+        if: inputs.publish && steps.check_existing.outputs.exists == 'false' && steps.push_1.outcome == 'failure'
+        run: sleep 15
+
+      - name: Push and sign tested image (attempt 2)
+        id: push_2
+        if: inputs.publish && steps.check_existing.outputs.exists == 'false' && steps.push_1.outcome == 'failure'
+        continue-on-error: true
+        uses: home-assistant/builder/actions/build-image@7412f0023ea9b6e58e8bb5059f1660f51376f49a # 2026.09.0
+        with:
+          arch: ${{ matrix.arch }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          context: "./${{ inputs.app }}"
+          image: ${{ matrix.image }}
+          image-tags: |
+            ${{ needs.prepare.outputs.version }}
+            latest
+          labels: |
+            io.hass.type=app
+            io.hass.name=${{ needs.prepare.outputs.name }}
+            io.hass.description=${{ needs.prepare.outputs.description }}
+            ${{ needs.prepare.outputs.url && format('io.hass.url={0}', needs.prepare.outputs.url) || '' }}
+          push: true
+          version: ${{ needs.prepare.outputs.version }}
+
+      - name: Wait before retrying image push (attempt 3)
+        if: inputs.publish && steps.check_existing.outputs.exists == 'false' && steps.push_1.outcome == 'failure' && steps.push_2.outcome == 'failure'
+        run: sleep 30
+
+      - name: Push and sign tested image (attempt 3)
+        if: inputs.publish && steps.check_existing.outputs.exists == 'false' && steps.push_1.outcome == 'failure' && steps.push_2.outcome == 'failure'
+        uses: home-assistant/builder/actions/build-image@7412f0023ea9b6e58e8bb5059f1660f51376f49a # 2026.09.0
+        with:
+          arch: ${{ matrix.arch }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          context: "./${{ inputs.app }}"
+          image: ${{ matrix.image }}
+          image-tags: |
+            ${{ needs.prepare.outputs.version }}
+            latest
+          labels: |
+            io.hass.type=app
+            io.hass.name=${{ needs.prepare.outputs.name }}
+            io.hass.description=${{ needs.prepare.outputs.description }}
+            ${{ needs.prepare.outputs.url && format('io.hass.url={0}', needs.prepare.outputs.url) || '' }}
+          push: true
           version: ${{ needs.prepare.outputs.version }}
 
   manifest:
@@ -151,7 +240,49 @@ jobs:
       id-token: write
       packages: write
     steps:
-      - name: Publish multi-arch manifest
+      - name: Check if manifest already exists
+        id: check_existing
+        env:
+          IMAGE_REF: ${{ needs.prepare.outputs.registry_prefix }}/${{ needs.prepare.outputs.image_name }}:${{ needs.prepare.outputs.version }}
+          REGISTRY: ghcr.io
+          REGISTRY_USER: ${{ github.repository_owner }}
+          REGISTRY_PASS: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if printf '%s' "${REGISTRY_PASS}" | docker login "${REGISTRY}" -u "${REGISTRY_USER}" --password-stdin; then
+              break
+            fi
+            if [[ "${attempt}" -eq 3 ]]; then
+              echo "::error::Failed to log in to ${REGISTRY} after 3 attempts"
+              exit 1
+            fi
+            echo "Login attempt ${attempt} failed, retrying in $((attempt * 10))s..." >&2
+            sleep $((attempt * 10))
+          done
+          trap 'docker logout "${REGISTRY}" >/dev/null 2>&1 || true' EXIT
+
+          for attempt in 1 2 3; do
+            if result="$(docker buildx imagetools inspect "${IMAGE_REF}" 2>&1)"; then
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              echo "::warning::Manifest ${IMAGE_REF} already exists; skipping publish and signing."
+              exit 0
+            elif [[ "${result}" == *"${IMAGE_REF}: not found"* || "${result}" == *"manifest unknown"* || "${result}" == *"MANIFEST_UNKNOWN"* ]]; then
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Inspect attempt ${attempt} for ${IMAGE_REF} failed: ${result}" >&2
+            if [[ "${attempt}" -eq 3 ]]; then
+              echo "::error::Could not check whether ${IMAGE_REF} already exists"
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
+
+      - name: Publish multi-arch manifest (attempt 1)
+        id: publish_1
+        if: steps.check_existing.outputs.exists == 'false'
+        continue-on-error: true
         uses: home-assistant/builder/actions/publish-multi-arch-manifest@7412f0023ea9b6e58e8bb5059f1660f51376f49a # 2026.09.0
         with:
           architectures: ${{ needs.prepare.outputs.architectures }}
@@ -161,4 +292,37 @@ jobs:
             ${{ needs.prepare.outputs.version }}
             latest
           registry-prefix: ${{ needs.prepare.outputs.registry_prefix }}
-          skip-existing: ${{ needs.prepare.outputs.version }}
+
+      - name: Wait before retrying manifest publish (attempt 2)
+        if: steps.check_existing.outputs.exists == 'false' && steps.publish_1.outcome == 'failure'
+        run: sleep 15
+
+      - name: Publish multi-arch manifest (attempt 2)
+        id: publish_2
+        if: steps.check_existing.outputs.exists == 'false' && steps.publish_1.outcome == 'failure'
+        continue-on-error: true
+        uses: home-assistant/builder/actions/publish-multi-arch-manifest@7412f0023ea9b6e58e8bb5059f1660f51376f49a # 2026.09.0
+        with:
+          architectures: ${{ needs.prepare.outputs.architectures }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          image-name: ${{ needs.prepare.outputs.image_name }}
+          image-tags: |
+            ${{ needs.prepare.outputs.version }}
+            latest
+          registry-prefix: ${{ needs.prepare.outputs.registry_prefix }}
+
+      - name: Wait before retrying manifest publish (attempt 3)
+        if: steps.check_existing.outputs.exists == 'false' && steps.publish_1.outcome == 'failure' && steps.publish_2.outcome == 'failure'
+        run: sleep 30
+
+      - name: Publish multi-arch manifest (attempt 3)
+        if: steps.check_existing.outputs.exists == 'false' && steps.publish_1.outcome == 'failure' && steps.publish_2.outcome == 'failure'
+        uses: home-assistant/builder/actions/publish-multi-arch-manifest@7412f0023ea9b6e58e8bb5059f1660f51376f49a # 2026.09.0
+        with:
+          architectures: ${{ needs.prepare.outputs.architectures }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          image-name: ${{ needs.prepare.outputs.image_name }}
+          image-tags: |
+            ${{ needs.prepare.outputs.version }}
+            latest
+          registry-prefix: ${{ needs.prepare.outputs.registry_prefix }}
