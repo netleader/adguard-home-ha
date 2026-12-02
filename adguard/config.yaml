@@ -1,6 +1,6 @@
 ---
 name: AdGuard Home
-version: "1.0.0"
+version: "1.0.1"
 slug: adguard
 description: Network-wide ads & trackers blocking DNS server (auto-updated from upstream)
 url: https://github.com/netleader/adguard-home-ha/tree/main/adguard

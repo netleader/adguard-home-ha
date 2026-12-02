@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- Update AdGuard Home to `v1.0.1`
+- Upstream release notes: https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.1
+
 ## 1.0.0
 
 - Initial release with AdGuard Home `v1.0.0` (redesigned web UI and Go 1.27.4)

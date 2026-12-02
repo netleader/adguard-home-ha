@@ -9,9 +9,9 @@ ARG TARGETARCH
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # AdGuard Home upstream release (updated automatically by check-upstream workflow)
-ARG ADGUARD_HOME_VERSION="v1.0.0"
-ARG ADGUARD_HOME_SHA256_AMD64="19e023d98eb42eb1cdbfd6e4b6ebc937dade59e969506c62eafb3a3d6d2c1e4f"
-ARG ADGUARD_HOME_SHA256_ARM64="f5c331d29580726179d3119c0464ddacd6fdcd487a0a9e108532f58fdf772604"
+ARG ADGUARD_HOME_VERSION="v1.0.1"
+ARG ADGUARD_HOME_SHA256_AMD64="5e5fefff5b3126b38d5669d8a3b60b3f65d5ad94ba7464f84dd9737d8c3cc2f4"
+ARG ADGUARD_HOME_SHA256_ARM64="65f64d207757b6335a79cae2c4de5576c61d42baefd09486dab4df8102ffd34e"
 
 # Install runtime dependencies and verified AdGuard Home binary
 # hadolint ignore=DL3018
