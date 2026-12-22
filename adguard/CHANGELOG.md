@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3
+
+- Update AdGuard Home to `v1.0.3`
+- Upstream release notes: https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.3
+
 ## 1.0.2
 
 - Update AdGuard Home to `v1.0.2`
